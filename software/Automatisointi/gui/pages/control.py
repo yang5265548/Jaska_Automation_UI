@@ -1,159 +1,179 @@
-# gui/pages/control.py
-"""gui/pages/control.py 
-
-Luonut Tero Nikkola yhdessä ChatGPT-5 mini:n kanssa.
-
-Tämän moduulin tehtävä:
-- Tarjota käyttöliittymä robotin ohjaukseen (MAN    /AUTO)
-- Mahdollistaa manuaalisen ohjauksen painikkeilla
-- Mahdollistaa etäisyyden ajon AUTO-tilassa 
-HUOM:
-- Ei robottispesifistä logiikkaa
 """
-from nicegui import ui
-from state import update_state, get_state, get_perception
-import decision
+Control page for manual and autonomous movement commands.
+"""
+
 import logging
+
+from nicegui import ui
+
+import decision
+from state import get_perception, get_state, update_state
 
 logger = logging.getLogger(__name__)
 
 
-def page():
-    ui.label('🕹 Control').classes('text-xl font-bold mb-4')
+def control_button(label: str, start_fn):
+    button = ui.button(label).classes("jc-button jc-button-primary w-36 cursor-pointer")
 
-    # ===============================
-    # MAN / AUTO - KYTKIN
-    # ===============================
-    def on_mode_change(e):
-        if e.value:
-            decision.gui_set_manual()
-            logger.info("MANUAL mode selected from switch")
+    def safe_start():
+        state = get_state()
+        if state.control_type == "MAN":
+            start_fn()
         else:
-            decision.gui_set_auto()
-            logger.info("AUTO mode selected from switch")
+            logger.debug("Ignored manual command because control mode is not MAN")
 
-    mode_switch = ui.switch(
-        text='Manual mode',
-        value=(get_state().control_type == "MAN"),
-        on_change=on_mode_change,
-    ).classes('mb-6')
+    button.on("pointerdown", lambda _: safe_start())
+    button.on("pointerup", lambda _: decision.gui_request_stop())
+    button.on("pointerleave", lambda _: decision.gui_request_stop())
+    button.on("pointercancel", lambda _: decision.gui_request_stop())
+    return button
 
-    # ===============================
-    # MANUAL CONTROL - KONTTI
-    # ===============================
-    manual_container = ui.column().classes('items-center gap-4 touch-none')
-    with manual_container:
-        def man_button(label, start_fn):
-            btn = ui.button(label).classes('touch-none select-none w-40')
 
-            def safe_start():
-                state = get_state()
-                if state.control_type == "MAN":
-                    start_fn()
+def page():
+    with ui.element("section").classes("jc-content-grid"):
+        with ui.card().classes("jc-card jc-grid-5"):
+            ui.label("Drive mode").classes("jc-card-title text-xl")
+            ui.label("Switch between manual steering and autonomous distance drive.").classes(
+                "jc-card-subtitle text-sm mb-4"
+            )
+
+            def on_mode_change(event):
+                if event.value:
+                    decision.gui_set_manual()
                 else:
-                    logger.debug("Ignored manual command: not in MAN mode")
+                    decision.gui_set_auto()
 
-            btn.on('pointerdown', lambda _: safe_start())
-            btn.on('pointerup', lambda _: decision.gui_request_stop())
-            btn.on('pointerleave', lambda _: decision.gui_request_stop())
-            btn.on('pointercancel', lambda _: decision.gui_request_stop())
-            return btn
+            mode_switch = ui.switch(
+                text="Manual mode",
+                value=(get_state().control_type == "MAN"),
+                on_change=on_mode_change,
+            ).classes("mb-4")
 
-        man_button('⬆ Forward', decision.gui_man_forward)
+            mode_chip = ui.label().classes("jc-chip w-fit")
+            state_line = ui.label().classes("jc-muted text-sm mt-4")
+            velocity_line = ui.label().classes("jc-muted text-sm")
 
-        with ui.row().classes('gap-4'):
-            man_button('⬅ Left', decision.gui_man_left)
-            man_button('➡ Right', decision.gui_man_right)
+        with ui.card().classes("jc-card jc-grid-7"):
+            ui.label("Distance mission").classes("jc-card-title text-xl")
+            ui.label("Queue a straight autonomous drive with live completion feedback.").classes(
+                "jc-card-subtitle text-sm mb-4"
+            )
+            target_input = ui.input(
+                label="Target distance (m)",
+                placeholder="2.5",
+            ).props("type=number").classes("w-56")
 
-        man_button('⬇ Backward', decision.gui_man_backward)
-        ui.button('Reset Distance', on_click=lambda: update_state(distance_travelled=0.0)).classes('w-40 mt-4')
+            def start_drive_distance():
+                try:
+                    target = float(target_input.value)
+                except (ValueError, TypeError):
+                    ui.notify("Enter a valid target distance", color="warning")
+                    return
+                state = get_state()
+                update_state(
+                    motion="DRIVE_DISTANCE",
+                    target_distance=target,
+                    start_distance=state.distance_travelled,
+                )
 
-    # ===============================
-    # DRIVE DISTANCE - KONTTI
-    # ===============================
-    drive_distance_container = ui.column().classes('items-center gap-4 touch-none')
+            def stop_drive_distance():
+                state = get_state()
+                update_state(
+                    motion="STOP",
+                    start_distance=state.distance_travelled,
+                    target_distance=state.target_distance,
+                )
 
-    with drive_distance_container:
-        ui.label('Drive Distance (AUTO)').classes('font-bold')
+            def reset_distance():
+                update_state(distance_travelled=0.0, start_distance=0.0, target_distance=0.0)
 
-        target_input = ui.input(
-            label='Target Distance (m)',
-            placeholder='Enter target distance'
-            ).props("type=number").classes('w-40')
+            with ui.row().classes("gap-3 mt-4"):
+                ui.button("Start run", on_click=start_drive_distance).classes(
+                    "jc-button jc-button-primary cursor-pointer"
+                )
+                ui.button("Stop run", on_click=stop_drive_distance).classes(
+                    "jc-button jc-button-danger cursor-pointer"
+                )
+                ui.button("Reset distance", on_click=reset_distance).classes(
+                    "jc-button cursor-pointer"
+                )
 
+            progress_bar = ui.linear_progress(value=0.0).classes("w-full mt-5")
+            progress_label = ui.label().classes("jc-muted text-sm mt-3")
+            target_label = ui.label().classes("jc-chip w-fit mt-2")
 
-        def start_drive_distance():
-            try:
-                target = float(target_input.value)
-            except (ValueError, TypeError):
-                logger.warning("Invalid target distance")
-                return
-            state = get_state()
-            logger.info(f"Starting DRIVE_DISTANCE to {target:.2f} m")
-            update_state(motion="DRIVE_DISTANCE", target_distance=target, start_distance=state.distance_travelled)
+        manual_container = ui.card().classes("jc-card jc-grid-7")
+        with manual_container:
+            ui.label("Manual drive pad").classes("jc-card-title text-xl")
+            ui.label("Hold a direction button to move. Releasing sends stop.").classes(
+                "jc-card-subtitle text-sm mb-4"
+            )
+            with ui.element("div").classes("jc-control-pad"):
+                control_button("Forward", decision.gui_man_forward)
+                with ui.element("div").classes("jc-manual-row"):
+                    control_button("Left", decision.gui_man_left)
+                    control_button("Right", decision.gui_man_right)
+                control_button("Backward", decision.gui_man_backward)
+                ui.button(
+                    "Reset odometry",
+                    on_click=lambda: update_state(distance_travelled=0.0),
+                ).classes("jc-button cursor-pointer w-40")
 
-        def stop_drive_distance():
-            state = get_state()
-            logger.info("Stopping DRIVE_DISTANCE")
-            update_state(motion="STOP", start_distance=state.distance_travelled, target_distance=state.target_distance)
-        
-        def reset_distance_travelled():
-            logger.info("Resetting distance travelled to 0.0 m")
-            update_state(distance_travelled=0.0, start_distance=0.0, target_distance=0.0)
-        with ui.button_group():
-            ui.button('Start', color='green', on_click=start_drive_distance).classes('w-40')
-            ui.button('Stop', color='red', on_click=stop_drive_distance).classes('w-40')
-            ui.button('Reset Distance', on_click=reset_distance_travelled).classes('w-40')
-        # --- Progress bar ---
-        progress_bar = ui.linear_progress(show_value=False,size="20px")
-        distance_label = ui.label().classes('font-mono')
-        start_distance_label = ui.label().classes('font-mono')
-        target_distance_label = ui.label().classes('font-mono')
+        with ui.card().classes("jc-card jc-grid-5"):
+            ui.label("Safety monitor").classes("jc-card-title text-xl")
+            ui.label("Obstacle logic and button lines visible during motion.").classes(
+                "jc-card-subtitle text-sm mb-4"
+            )
+            safety_summary = ui.label().classes("jc-chip w-fit")
+            reset_label = ui.label().classes("jc-muted text-sm mt-4")
+            velocity_status = ui.label().classes("jc-muted text-sm")
+            distance_status = ui.label().classes("jc-muted text-sm")
 
-    # ===============================
-    # TILAN NÄYTTÖ
-    # ===============================
-    state_label = ui.label().classes('mt-6 font-mono')
-    velocity_label = ui.label().classes('font-mono')
-    
-
-    # ===============================
-    # TIMERI / PÄIVITYS
-    # ===============================
     def refresh():
         state = get_state()
         perception = get_perception()
 
-        # --- Tila ja sensorit ---
-        state_label.text = f"Control: {state.control_type} | Motion: {state.motion}"
-        velocity_label.text = (
-            f"Velocity: {perception.measured_velocity:.2f} m/s"
+        mode_switch.value = state.control_type == "MAN"
+        mode_chip.text = f"Mode: {state.control_type}"
+        state_line.text = f"Motion state: {state.motion}"
+        velocity_line.text = (
+            f"Measured velocity: {perception.measured_velocity:.2f} m/s"
             if perception and perception.measured_velocity is not None
-            else "Velocity: --- m/s"
+            else "Measured velocity: ---"
         )
-        distance_label.text = f"Distance travelled: {state.distance_travelled:.2f} m"
-        start_distance_label.text = f"Start distance: {state.start_distance:.2f} m"
-        target_distance_label.text = (f"Target distance: {state.target_distance:.2f} m"
-            if state.target_distance is not None else "Target distance: --- m")
 
-        # --- Näytä/piilota paneelit ---
-        manual_container.visible = (state.control_type == "MAN")
-        drive_distance_container.visible = (state.control_type == "AUTO")
+        manual_container.visible = state.control_type == "MAN"
 
-        # Päivitä kytkin jos tila muuttuu muualla
-        mode_switch.value = (state.control_type == "MAN")
-
-             # --- Progress bar update --   
-         # distance kuljettu suhteessa start_distanceen
-        distance_done = state.distance_travelled
-        progress_total = state.target_distance  
-         # Suojaa nollalla, ettei jaeta nollalla
-        if progress_total is None or progress_total <= 0:
-            progress = 0
+        if state.target_distance and state.target_distance > 0:
+            progress = max(0.0, min(state.distance_travelled / state.target_distance, 1.0))
         else:
-            progress = max(0.0, min(distance_done / progress_total, 1.0))   
+            progress = 0.0
         progress_bar.value = progress
-        
-    
+        progress_label.text = (
+            f"Travelled {state.distance_travelled:.2f} m of {state.target_distance:.2f} m"
+        )
+        target_label.text = f"Start marker: {state.start_distance:.2f} m"
 
+        if perception:
+            if perception.obstacle_front:
+                safety_summary.text = "Obstacle front: stop zone"
+                safety_summary.classes(replace="jc-chip w-fit jc-status-error")
+            elif perception.obstacle_near:
+                safety_summary.text = "Obstacle near: reduced speed zone"
+                safety_summary.classes(replace="jc-chip w-fit jc-status-warn")
+            else:
+                safety_summary.text = "Path clear"
+                safety_summary.classes(replace="jc-chip w-fit jc-status-ok")
+
+            reset_label.text = f"Reset button: {'Pressed' if perception.reset_button else 'Idle'}"
+            velocity_status.text = f"Heading: {perception.heading}"
+            distance_status.text = f"E-stop line: {'Active' if perception.emmergency_stop else 'Released'}"
+        else:
+            safety_summary.text = "No perception data"
+            safety_summary.classes(replace="jc-chip w-fit jc-status-info")
+            reset_label.text = "Reset button: ---"
+            velocity_status.text = "Heading: ---"
+            distance_status.text = "E-stop line: ---"
+
+    refresh()
     ui.timer(0.2, refresh)

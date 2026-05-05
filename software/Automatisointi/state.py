@@ -10,7 +10,7 @@ Tämän moduulin tehtävä:
 from dataclasses import dataclass
 from threading import Lock
 from typing import Optional
-from robot_types import PerceptionData
+from robot_types import PerceptionData, SensorData
 import logging
 import time
 
@@ -35,6 +35,7 @@ class RobotStateData:
     start_distance: float = 0.0
     target_distance: float = 0.0
     perception: Optional[PerceptionData] = None
+    sensors: Optional[SensorData] = None
 
 # ----------------- MODUULI-TILA (SINGLETON) -----------------
 
@@ -118,6 +119,18 @@ def update_perception(perception: PerceptionData):
 
     with _lock:
         _state.perception = perception
+
+
+def get_sensors() -> Optional[SensorData]:
+    """Palauttaa viimeisimmän raakamuotoisen sensoridatan."""
+    with _lock:
+        return _state.sensors
+
+
+def update_sensors(sensors: SensorData):
+    """Päivittää viimeisimmän raakamuotoisen sensoridatan."""
+    with _lock:
+        _state.sensors = sensors
 
 
 # ----------------- MODE HELPERS -----------------

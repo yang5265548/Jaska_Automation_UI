@@ -1,1 +1,4 @@
 /testi
+__pycache__/
+*.pyc
+.codex/

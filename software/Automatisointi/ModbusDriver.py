@@ -5,7 +5,10 @@ import minimalmodbus
 import time
 from Config import config
 import threading
+import logging
 MODBUS_LOCK = threading.Lock()
+
+logger = logging.getLogger(__name__)
 
 
 class ModbusFunctions:
@@ -58,6 +61,8 @@ class ModbusFunctions:
         self.stopbits = stopbits
         self.timeout = timeout
         self.motors = {}
+        self.available = False
+        self._warned_unavailable = False
         
         # If motor addresses provided, initialize them
 
@@ -67,6 +72,12 @@ class ModbusFunctions:
         if addresses:
             for address in addresses:
                 self.add_motor(address)
+        self.available = bool(self.motors)
+
+    def _warn_unavailable(self):
+        if not self._warned_unavailable:
+            logger.warning("Modbus unavailable: running without motor controller hardware")
+            self._warned_unavailable = True
     
     def add_motor(self, address):
         """
@@ -106,7 +117,7 @@ class ModbusFunctions:
             print(f"Motor at address {address} added successfully")
             
         except Exception as e:
-            print(f"Error adding motor at address {address}: {e}")
+            logger.warning(f"Failed to initialize Modbus motor at address {address}: {e}")
     
     def remove_motor(self, address: int=None):
         """Remove a motor from the controller"""
@@ -144,6 +155,9 @@ class ModbusFunctions:
     ###############################
     def set_speed(self, address: int=0, speed: int=0):
         """Set motor speed for a specific motor, use address 0 for all motors"""
+        if not self.available:
+            self._warn_unavailable()
+            return
         if not 0 <= speed <= 1000:
             raise ValueError("Speed must be between 0 and 1000")
         
@@ -156,6 +170,9 @@ class ModbusFunctions:
     
     def set_direction(self, address: int=0, direction: int=0):
         """Set motor direction for a specific motor, use address 0 for all motors"""
+        if not self.available:
+            self._warn_unavailable()
+            return
         if direction not in [0, 1]:
             raise ValueError("Direction must be 0 or 1")
         
@@ -168,6 +185,9 @@ class ModbusFunctions:
     
     def set_disable(self, address: int=0, disable: int=0):
         """Enable or disable a specific motor, use address 0 for all motors"""
+        if not self.available:
+            self._warn_unavailable()
+            return
         if disable not in [0, 1]:
             raise ValueError("Disable must be 0 or 1")
         try: 
@@ -184,6 +204,9 @@ class ModbusFunctions:
     @validate_modbus_address
     def read_direction(self, address):
         """Read the direction from the register of the motor controller"""
+        if not self.available:
+            self._warn_unavailable()
+            return None
         try:
             motor = self.get_motor(address)
             value = motor.read_register(self.REG_IO_DIR, functioncode=4) # EI toimi antaa vaan arvoa 0 oli suunta mikä tahansa
@@ -196,6 +219,9 @@ class ModbusFunctions:
     @validate_modbus_address
     def read_current(self, address):
         """Read motor current from a specific motor"""
+        if not self.available:
+            self._warn_unavailable()
+            return None
         try:
             motor = self.get_motor(address)
             value = motor.read_register(self.REG_CURRENT, functioncode=4)
@@ -215,6 +241,9 @@ class ModbusFunctions:
     @validate_modbus_address
     def read_brake_current(self, address):
         """Read regenerative braking current from a specific motor"""
+        if not self.available:
+            self._warn_unavailable()
+            return None
         try:
             motor = self.get_motor(address)
             value = motor.read_register(self.REG_BRAKE_CURRENT, functioncode=4)
@@ -227,6 +256,9 @@ class ModbusFunctions:
     @validate_modbus_address
     def read_voltage(self, address):
         """Read supply voltage from a specific motor"""
+        if not self.available:
+            self._warn_unavailable()
+            return None
         try:
             motor = self.get_motor(address)
             value = motor.read_register(self.REG_VOLTAGE, functioncode=4)
@@ -239,6 +271,9 @@ class ModbusFunctions:
     @validate_modbus_address
     def read_frequency(self, address):
         """Read Hall sensor pulse frequency from a specific motor"""
+        if not self.available:
+            self._warn_unavailable()
+            return None
         try:
             motor = self.get_motor(address)
             value = motor.read_register(self.REG_FREQ, functioncode=4)
@@ -250,6 +285,9 @@ class ModbusFunctions:
     @validate_modbus_address
     def read_pwm(self, address):
         """Read motor driving PWM from a specific motor"""
+        if not self.available:
+            self._warn_unavailable()
+            return None
         try:
             motor = self.get_motor(address)
             value = motor.read_register(self.REG_PWM, functioncode=4)
@@ -261,6 +299,9 @@ class ModbusFunctions:
     @validate_modbus_address
     def read_status(self, address):
         """Read all status values from a specific motor"""
+        if not self.available:
+            self._warn_unavailable()
+            return None
     
         status = {
             'address': address,
@@ -274,6 +315,9 @@ class ModbusFunctions:
     
     def emergency_stop(self):
         """Emergency stop - disable motor(s) and set speed to 0"""
+        if not self.available:
+            self._warn_unavailable()
+            return
         self.set_disable(0, 1)
         self.set_speed(0, 0)
         print("Emergency stop executed for all motors")

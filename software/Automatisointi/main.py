@@ -24,7 +24,13 @@ from control import apply_control, stop_all_motors
 from gui import start_gui
 from robot_config import CONTROL_LOOP_DT, DEBUG_MAIN
 from modbus_worker import modbus_worker
-from state import update_perception, calculate_time_delta, add_distance_travelled, calculate_distance
+from state import (
+    update_perception,
+    update_sensors,
+    calculate_time_delta,
+    add_distance_travelled,
+    calculate_distance,
+)
 
 # Logger infon asetukset
 logging.basicConfig(
@@ -49,6 +55,7 @@ def control_loop():
         try:
             # 1. Lue sensorit
             sensors = read_sensors()
+            update_sensors(sensors)
             # 2. käsittele sensori data ja tee havainnointi
             perception = perceive(sensors)
             # 3. päivitä havainnointi tila
